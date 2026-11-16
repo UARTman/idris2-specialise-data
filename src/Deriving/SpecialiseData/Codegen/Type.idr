@@ -48,6 +48,8 @@ record RecursionSearchState where
   argsForUnifier : Subset (Vect (length areArgsRecursive) Arg) (All IsNamedArg)
   ||| Accumulated arguments to be used in specialised constructor
   argsOutput : Subset (SnocList Arg) (All IsNamedArg)
+  ||| Other specialised types necessary for this declaration
+  specDeps : List (Name, TTImp, TTImp)
 
 parameters (t : SpecTask)
   ||| Check if a given argument is "recursive" (i.e. its type can be replaced with invocation of specialised type)
@@ -58,7 +60,7 @@ parameters (t : SpecTask)
     NamesInfoInTypes =>
     RecursionSearchState -> Subset Arg IsNamedArg -> m RecursionSearchState
   checkArgRecursion rss (Element thisArg thisArgNamed) = do
-    let (MkRSS cRenames pToMRenames areArgsRec (Element argsForUni _) (Element argsOut _)) = rss
+    let (MkRSS cRenames pToMRenames areArgsRec (Element argsForUni _) (Element argsOut _) specDeps) = rss
     let (aLhs, aa) = unAppAny thisArg.type
     let hasMutualRecursion = hasNameInsideDeep t.polyTy.name thisArg.type
     let True = (length aa /= 0) || (isJust $ lookupType =<< getVar aLhs)
@@ -74,6 +76,7 @@ parameters (t : SpecTask)
             (areArgsRec :< MkAMeta False hasMutualRecursion)
             (Element (snoc argsForUni thisArg) (snoc %search thisArgNamed))
             (Element (argsOut :< outArg) (%search :< outArgNamed))
+            specDeps
     let Element ta _ = fromListAll t.tqArgs @{t.tqArgsNamed}
     let uniTask = MkUniTask {lfv=_} argsForUni thisArg.type {rfv=_} ta t.fullInvocation
     ur <- unify uniTask
@@ -96,6 +99,7 @@ parameters (t : SpecTask)
             (areArgsRec :< MkAMeta True False) -- If we found direct recursion, mutual recursion is out by definition
             (Element (snoc argsForUni thisArg) (snoc %search thisArgNamed))
             (Element (argsOut :< outArg) (%search :< outArgNamed))
+            specDeps
       _ => do
         let outPiInfo = substituteVariables cRenames <$> thisArg.piInfo
         let outType = substituteVariables cRenames thisArg.type
@@ -108,6 +112,7 @@ parameters (t : SpecTask)
             (areArgsRec :< MkAMeta False hasMutualRecursion)
             (Element (snoc argsForUni thisArg) (snoc %search thisArgNamed))
             (Element (argsOut :< outArg) (%search :< outArgNamed))
+            specDeps
 
   ||| Generate a specialised constructor
   export
@@ -123,7 +128,7 @@ parameters (t : SpecTask)
     (con : Con) ->
     (0 _ : ConArgsNamed con) =>
     Nat ->
-    m $ (Subset Con ConArgsNamed, ConMeta)
+    m $ (Subset Con ConArgsNamed, ConMeta, List (Name, TTImp, TTImp))
   mkSpecCon newArgs ur pCon cIdx = do
     let specArgs = mkSpecArg ur <$> ur.order
     let Element args allArgs =
@@ -131,32 +136,33 @@ parameters (t : SpecTask)
     let typeArgs = newArgs.appsWith var ur.fullResult
     let tyRet = reAppAny (var t.resultName) typeArgs
     let n = if params.eraseConNames then fromString "\{t.resultName}^Con^\{show cIdx}" else dropNS pCon.name
-    rssRhs <- foldlM checkArgRecursion (MkRSS empty empty [<] (Element [] []) (Element [<] [<])) specArgs
-    let (MkRSS mToPRenames pToMRenames argsMeta' _ (Element outArgs' outArgsNamed')) = rssRhs
+    rssRhs <- foldlM checkArgRecursion (MkRSS empty empty [<] (Element [] []) (Element [<] [<]) []) specArgs
+    let (MkRSS mToPRenames pToMRenames argsMeta' _ (Element outArgs' outArgsNamed') specDeps) = rssRhs
     let Element outArgs outArgsNamed = toListAll outArgs' outArgsNamed'
     let conMeta = MkCMeta (toList argsMeta') mToPRenames pToMRenames
     pure $ (MkCon
       { name = inGenNS t $ n
       , args = outArgs
       , type = substituteVariables mToPRenames tyRet
-      } `Element` TheyAreNamed outArgsNamed, conMeta)
+      } `Element` TheyAreNamed outArgsNamed, conMeta, specDeps)
 
   ||| Generate a specialised type
   export
   mkSpecTy :
     Monad m => CanUnify m => MonadLog m =>
     SpecialisationParams => NamesInfoInTypes =>
-    UniResults -> m $ (Subset TypeInfo AllTyArgsNamed, TypeMeta)
+    UniResults -> m $ (Subset TypeInfo AllTyArgsNamed, TypeMeta, List (Name, TTImp, TTImp))
   mkSpecTy ur = do
     let 0 _ = t.ttArgsNamed
     let muc = mapUCons t (mkSpecCon t.ttArgs) ur
     specConsMeta <- traverse id muc
-    let (specCons, specMeta) = unzip specConsMeta
+    let (specCons, specMeta, specDeps') = unzip3 specConsMeta
+    let specDeps = join specDeps'
     let Element cons consAreNamed = pullOut specCons
     pure $ (MkTypeInfo
       { name = inGenNS t t.resultName
       , args = t.ttArgs
       , cons
-      } `Element` TheyAllAreNamed t.ttArgsNamed consAreNamed, MkTyMeta specMeta)
+      } `Element` TheyAllAreNamed t.ttArgsNamed consAreNamed, MkTyMeta specMeta, specDeps)
 
 

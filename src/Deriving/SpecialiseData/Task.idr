@@ -12,6 +12,40 @@ import Language.Reflection.Expr
 import Language.Reflection.Expr.VarSubst
 import public Language.Reflection.Logging
 
+---------------------------------
+--- SPECIALISATION QUEUE TYPE ---
+---------------------------------
+public export
+record SpecQueue where
+  constructor MkSpecQueue
+  queue : List (Name, TTImp, TTImp)
+  waiting : SortedSet Name
+  done : SortedSet Name
+  claims : List (Name, Decl)
+  bodies : List (Name, Decl)
+
+export
+Show SpecQueue where
+  showPrec p t =
+    showCon p "SpecQueue" $ joinBy "" $
+      [ showArg t.queue
+      , showArg t.waiting
+      , showArg t.done
+      , "<claims>"
+      , "<bodies>"
+      ]
+
+export
+addTask : (Name, TTImp, TTImp) -> SpecQueue -> SpecQueue
+addTask p@(n, _, _) m@(MkSpecQueue queue waiting done claims bodies) =
+  if contains n waiting || contains n done
+    then m
+    else MkSpecQueue (p :: queue) (insert n waiting) done claims bodies
+
+export
+singleTask : Name -> TTImp -> TTImp -> SpecQueue
+singleTask n lTy lB = MkSpecQueue [(n, lTy, lB)] (singleton n) empty [] []
+
 --------------------------------
 --- SPECIALISATION TASK TYPE ---
 --------------------------------

@@ -46,6 +46,32 @@ import public Language.Reflection.Unify.Interface
 --- DATA SPECIALISATION ---
 ---------------------------
 
+runSpecQueue :
+  Elaboration m =>
+  (nsProvider : NamespaceProvider m) =>
+  (unifier : CanUnify m) =>
+  MonadLog m =>
+  MonadError SpecialisationError m =>
+  (namesInfo : NamesInfoInTypes) =>
+  SpecialisationParams =>
+  SpecQueue ->
+  m $ SpecQueue
+runSpecQueue meta@(MkSpecQueue queue waiting done claims bodies) = do
+  let ((n, lamKind, lamContent) :: rest) = queue
+    | _ => pure meta
+  logPoint Trace "specialiseData" [] "Specialising \{show n}: \{show lamContent}"
+  task <- getTask n (cleanupNamedHoles lamKind) (cleanupNamedHoles lamContent)
+  logPoint DetailedDebug "specialiseData" [task] "Specialisation task: \{show task}"
+  uniResults <- sequence $ mapCons task $ unifyCon task
+  (Element specTy specTyNamed, specMeta, specDeps) <- mkSpecTy task uniResults
+  when (length specTy.cons == 0) $ do
+    logPoint Warning "specialiseData" [task] "Specialised type \{show n} is empty"
+  newClaims <- INamespace EmptyFC (MkNS [ show task.resultName ]) <$> specClaims task uniResults specTy specMeta
+  newBodies <- INamespace EmptyFC (MkNS [ show task.resultName ]) <$> specBodies task uniResults specTy specMeta
+  let specCompleted = MkSpecQueue rest (delete n waiting) (insert n done) ((n, newClaims) :: claims) ((n, newBodies) :: bodies)
+  let specFinal = foldl (flip addTask) specCompleted specDeps
+  assert_total $ runSpecQueue $ specFinal
+
 ||| Perform a specialisation for a given type name, kind and content expressions
 |||
 ||| In order to generate a specialised type declaration equivalent to the following type alias:
@@ -59,6 +85,7 @@ import public Language.Reflection.Unify.Interface
 ||| ```
 export
 specialiseDataRaw :
+  Elaboration m =>
   Monad m =>
   (nsProvider : NamespaceProvider m) =>
   (unifier : CanUnify m) =>
@@ -71,15 +98,16 @@ specialiseDataRaw :
   (resultContent : TTImp) ->
   m (TypeInfo, List Decl)
 specialiseDataRaw resultName resultKind resultContent = do
-  task <- getTask resultName (cleanupNamedHoles resultKind) (cleanupNamedHoles resultContent)
-  logPoint DetailedDebug "specialiseData" [task] "Specialising as \{show resultName}"
-  logPoint DetailedDebug "specialiseData.task" [task] "Specialisation task: \{show task}"
-  uniResults <- sequence $ mapCons task $ unifyCon task
-  (Element specTy specTyNamed, specMeta) <- mkSpecTy task uniResults
-  when (length specTy.cons == 0) $ do
-    logPoint Warning "specialiseData" [task] "Specialised type \{show resultName} is empty"
-  decls <- specDecls task uniResults specTy specMeta
-  pure (specTy, decls)
+  (MkSpecQueue _ _ _ claims bodies) <- runSpecQueue $ singleTask resultName resultKind resultContent
+  for_ claims $ \(n, cs) => do
+    logPoint Trace "specialiseData" [n] "Declaring claims for \{n}"
+    declare [cs]
+  for_ bodies $ \(n, bs) => do
+    logPoint Trace "specialiseData" [n] "Declaring bodies for \{n}"
+    declare [bs]
+
+
+  pure (?specTy_rhs, [])
 
 export
 specialiseDataArgs :
@@ -182,5 +210,5 @@ specialiseDataLam' :
   Name ->
   (0 task: taskT) ->
   m ()
-specialiseDataLam' resultName task =
+specialiseDataLam' resultName task = do
   specialiseDataLam'' resultName task >>= declare

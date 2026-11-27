@@ -110,10 +110,10 @@ parameters (t : SpecTask)
   mkFinalClause : (con : Con) -> (0 _ : ConArgsNamed con) => ConMeta -> Clause
   mkFinalClause con meta = do
     let emptyCon = con.apply (\_ => `(_)) empty
-    let recArgAmount = countRecursiveArgs meta
+    let recArgAmount = countSubstituteArgs meta
     let initialLhs = withManyUnders (2 * recArgAmount) $
       var "castInjImpl" .! ("castInj^x", emptyCon) .! ("castInj^y", emptyCon) .$ var "Refl"
-    let recNames = recursiveArgNames con meta
+    let recNames = substitutedArgNames con meta
     let recFns = (\n => recCastInj (fromString "\{n}^p1") (fromString "\{n}^p2")) <$> recNames
     withClause initialLhs MW (tupleOf recFns) Nothing [] [
       `(~initialLhs | ~(tupleOfN recArgAmount `(Refl))) .= `(Refl)
@@ -144,13 +144,13 @@ parameters (t : SpecTask)
     Nat ->
     Clause
   mkCastInjClause ur mt _ con meta n = do
-    if not (hasRecursiveArgs meta)
+    if not (hasSubstituteArgs meta)
       then do
         let emptyCon = con.apply (\_ => `(_)) empty
         (var "castInjImpl") .! ("castInj^x", emptyCon) .! ("castInj^y", emptyCon) .$ `(Refl) .= `(Refl)
       else do
         let finalClause = mkFinalClause con meta
-        let recNames = recursiveArgNames con meta
+        let recNames = substitutedArgNames con meta
         let initLhs = mkInitialLhs con meta
         mkRecArgClauses recNames initLhs finalClause
 

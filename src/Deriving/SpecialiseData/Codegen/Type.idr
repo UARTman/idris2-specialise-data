@@ -73,7 +73,7 @@ parameters (t : SpecTask)
           MkRSS
             cRenames
             pToMRenames
-            (areArgsRec :< MkAMeta False hasMutualRecursion)
+            (areArgsRec :< MkAMeta False hasMutualRecursion False)
             (Element (snoc argsForUni thisArg) (snoc %search thisArgNamed))
             (Element (argsOut :< outArg) (%search :< outArgNamed))
             specDeps
@@ -96,7 +96,7 @@ parameters (t : SpecTask)
           MkRSS
             (insert (argName thisArg) `(~mToPImpl ~(var $ argName thisArg)) cRenames)
             (insert (argName thisArg) `(~pToMImpl ~(var $ argName thisArg)) pToMRenames)
-            (areArgsRec :< MkAMeta True False) -- If we found direct recursion, mutual recursion is out by definition
+            (areArgsRec :< MkAMeta True False False) -- If we found direct recursion, mutual recursion is out by definition
             (Element (snoc argsForUni thisArg) (snoc %search thisArgNamed))
             (Element (argsOut :< outArg) (%search :< outArgNamed))
             specDeps
@@ -109,7 +109,7 @@ parameters (t : SpecTask)
           MkRSS
             cRenames
             pToMRenames
-            (areArgsRec :< MkAMeta False hasMutualRecursion)
+            (areArgsRec :< MkAMeta False hasMutualRecursion False)
             (Element (snoc argsForUni thisArg) (snoc %search thisArgNamed))
             (Element (argsOut :< outArg) (%search :< outArgNamed))
             specDeps

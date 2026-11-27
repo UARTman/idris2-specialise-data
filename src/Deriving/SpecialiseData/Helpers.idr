@@ -21,6 +21,11 @@ record ArgMeta where
   isRecursiveArg : Bool
   ||| The argument's type contains a potential mutual recursion
   hasMutualRecursion: Bool
+  ||| The argument is recursively specialised
+  isRecursiveSpec : Bool
+
+isSubstituteArg : ArgMeta -> Bool
+isSubstituteArg (MkAMeta a _ b) = a || b
 
 ||| Specialisation-related constructor metadata
 public export
@@ -34,17 +39,17 @@ record ConMeta where
   pToMRenames : SortedMap Name TTImp
 
 export
-hasRecursiveArgs : ConMeta -> Bool
-hasRecursiveArgs = any isRecursiveArg . argMeta
+hasSubstituteArgs: ConMeta -> Bool
+hasSubstituteArgs = any isSubstituteArg . argMeta
 
 export
-countRecursiveArgs : ConMeta -> Nat
-countRecursiveArgs = count isRecursiveArg  . argMeta
+countSubstituteArgs : ConMeta -> Nat
+countSubstituteArgs = count isSubstituteArg . argMeta
 
 export
-recursiveArgNames : Con -> ConMeta -> List Name
-recursiveArgNames con meta = do
-  let recursiveArgPairs = List.filter (isRecursiveArg . snd) $ zip con.args meta.argMeta
+substitutedArgNames : Con -> ConMeta -> List Name
+substitutedArgNames con meta = do
+  let recursiveArgPairs = List.filter (isSubstituteArg . snd) $ zip con.args meta.argMeta
   fromMaybe "" . name . fst <$> recursiveArgPairs
 
 ||| Specialisation-related type metadata
@@ -62,7 +67,7 @@ bindConRecArgsAliased con meta alias =
   reAppAny (var con.name) $ processArg <$> zip con.args meta.argMeta
   where
   maybeBind : Arg -> ArgMeta -> TTImp
-  maybeBind a am = if isRecursiveArg am then bindVar $ alias $ fromMaybe "" a.name else `(_)
+  maybeBind a am = if isSubstituteArg am then bindVar $ alias $ fromMaybe "" a.name else `(_)
 
   processArg : (Arg, ArgMeta) -> AnyApp
   processArg (a@(MkArg _ ExplicitArg _ _), am) = PosApp $ maybeBind a am

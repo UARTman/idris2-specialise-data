@@ -46,11 +46,17 @@ export
 countSubstituteArgs : ConMeta -> Nat
 countSubstituteArgs = count isSubstituteArg . argMeta
 
+argLHSTyNS : TTImp -> Namespace
+argLHSTyNS p = do
+  let (IVar _ n, _) = unApp p
+    | _ => MkNS []
+  MkNS [show $ dropNS n]
+
 export
-substitutedArgNames : Con -> ConMeta -> List Name
+substitutedArgNames : Con -> ConMeta -> List (Name, Namespace)
 substitutedArgNames con meta = do
   let recursiveArgPairs = List.filter (isSubstituteArg . snd) $ zip con.args meta.argMeta
-  fromMaybe "" . name . fst <$> recursiveArgPairs
+  (\(a, am) => (fromMaybe "" $ name a, argLHSTyNS a.type) ) <$> recursiveArgPairs
 
 ||| Specialisation-related type metadata
 public export

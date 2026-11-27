@@ -86,13 +86,13 @@ tupleOf (x :: xs) = `(MkPair ~x ~(tupleOf xs))
 
 parameters (t : SpecTask)
   ||| Emit a recursive call to castInjImpl constructing the proof from given names
-  recCastInj : Name -> Name -> TTImp
-  recCastInj p1 p2 = `(~(var $ inGenNS t $ "castInjImpl") $ trans ~(var p1) $ sym ~(var p2))
+  recCastInj : Name -> Name -> Namespace -> TTImp
+  recCastInj p1 p2 argNS = `(~(var $ NS argNS "castInjImpl") $ trans ~(var p1) $ sym ~(var p2))
 
   ||| Generate a with-clause corresponding to a single recursive argument
-  mkArgWithClause : Name -> TTImp -> Clause -> Clause
-  mkArgWithClause argName existingLhs inner = do
-    let mToPImpl = var $ inGenNS t "mToPImpl"
+  mkArgWithClause : Name -> Namespace -> TTImp -> Clause -> Clause
+  mkArgWithClause argName argNS existingLhs inner = do
+    let mToPImpl = var $ NS argNS "mToPImpl"
     let lhsArg = var $ fromString "lhs^\{argName}"
     let rhsArg = var $ fromString "rhs^\{argName}"
     let p1 = Just (MW, fromString "\{argName}^p1")
@@ -114,7 +114,7 @@ parameters (t : SpecTask)
     let initialLhs = withManyUnders (2 * recArgAmount) $
       var "castInjImpl" .! ("castInj^x", emptyCon) .! ("castInj^y", emptyCon) .$ var "Refl"
     let recNames = substitutedArgNames con meta
-    let recFns = (\n => recCastInj (fromString "\{n}^p1") (fromString "\{n}^p2")) <$> recNames
+    let recFns = (\(n, ns) => recCastInj (fromString "\{n}^p1") (fromString "\{n}^p2") ns) <$> recNames
     withClause initialLhs MW (tupleOf recFns) Nothing [] [
       `(~initialLhs | ~(tupleOfN recArgAmount `(Refl))) .= `(Refl)
     ]
@@ -127,9 +127,9 @@ parameters (t : SpecTask)
     var "castInjImpl" .! ("castInj^x", lhsCon) .! ("castInj^y", rhsCon) .$ bindVar "prf"
 
   ||| Wrap a clause in with-clauses for all given names
-  mkRecArgClauses : List Name -> TTImp -> Clause -> Clause
+  mkRecArgClauses : List (Name, Namespace) -> TTImp -> Clause -> Clause
   mkRecArgClauses [] exLhs inner = inner
-  mkRecArgClauses (x :: xs) exLhs inner = mkArgWithClause x exLhs $ mkRecArgClauses xs `(~exLhs | _ | _) inner
+  mkRecArgClauses ((x, xNS) :: xs) exLhs inner = mkArgWithClause x xNS exLhs $ mkRecArgClauses xs `(~exLhs | _ | _) inner
 
   ||| Derive a single cast injectivity clause
   mkCastInjClause :
